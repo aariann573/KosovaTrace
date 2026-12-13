@@ -1,0 +1,168 @@
+<!-- Pershendetje shpresoj ky mesazh t'ju gjej mire me shendet -->
+
+git init
+git add .
+git commit -m "Initial commit"
+git branch -M main
+git remote add origin <https://github.com/aariann573/KosovaTrace.git>
+git push -u origin main
+
+
+
+
+
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KosovaTrace on the Compellio Registry</title>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{--bg:#f2f5fa;--card:#fff;--ink:#0e1a33;--mut:#5b6b88;--line:#d9e0ec;--brand:#244aa5;--ok:#0b7a53;--bad:#b42318;--warn:#9a6700}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1224;--card:#111c36;--ink:#e8edf7;--mut:#9aa9c7;--line:#25345a;--brand:#7aa2ff;--ok:#3ddc97;--bad:#ff7b72;--warn:#e3b341;color-scheme:dark}}
+html,body{background:var(--bg);color:var(--ink);font:15px/1.5 'IBM Plex Sans',system-ui,sans-serif}
+h1,h2,h3{font-family:Newsreader,Georgia,serif;font-weight:600}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+:is(button,input,select,summary):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.f{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--ink)}
+.b{background:var(--brand);color:var(--card);border-radius:8px;padding:8px 14px;font-weight:600}
+.g{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 12px}
+.g.on{border-color:var(--brand);color:var(--brand);font-weight:600}
+.m{color:var(--mut);font-size:13px;display:block}
+.mono{font:12px ui-monospace,Menlo,monospace;word-break:break-all}
+.ok{color:var(--ok)}.no{color:var(--bad)}.wn{color:var(--warn)}
+.okb{border-color:var(--ok);color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--card))}
+.nob{border-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--card))}
+.wnb{border-color:var(--warn);color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--card))}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+</style></head>
+<body><div id="root"></div>
+<script>
+const {useState,useEffect,useRef}=React,h=htm.bind(React.createElement);
+const enc=s=>new TextEncoder().encode(s),hex=u=>[...new Uint8Array(u)].map(b=>b.toString(16).padStart(2,'0')).join('');
+const jcs=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(jcs).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+jcs(v[k])).join(',')+'}'; /* RFC 8785 */
+const sha=async s=>hex(await crypto.subtle.digest('SHA-256',enc(s)));
+const norm=s=>String(s).toLowerCase().replace(/^0x/,'');
+const P=location.port==='3000',S={api:P?'/registry/api/v1':'http://localhost:8080/api/v1',rpc:P?'/rpc':'http://localhost:8545'};
+const ls=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+const LOG=[];let bump=()=>{},Q=Promise.resolve();
+const serial=fn=>{const r=Q.then(fn);Q=r.catch(()=>{});return r}; /* the Registry does not support parallel registrations */
+const today=()=>new Date().toISOString().slice(0,10);
+const SECT=['Furniture/Wood','Textiles','Wine','Raspberries','Honey'],EVS=['Repaired','Resold','Collected for recycling','Recycled'];
+
+/* Compellio Registry API (DCAP.Web): POST /TAR, GET /TAR/{id}, PUT /TAR/{id}, GET /TAR/version/{id}:{n} */
+async function reg(method,path,body){
+ const t0=performance.now();let st=0,res;
+ try{const r=await fetch(S.api+path,{method,headers:{'Content-Type':'application/json',accept:'application/json'},body:body?JSON.stringify(body):undefined});st=r.status;const tx=await r.text();try{res=JSON.parse(tx)}catch(e){res={raw:tx}}}
+ catch(e){res={error:'Cannot reach the Registry at '+S.api+'. Is "docker compose up -d" running? If the browser console shows a CORS error, run "node server.mjs" and open http://localhost:3000.'}}
+ LOG.unshift({method,path,st,body,res,ms:Math.round(performance.now()-t0)});bump();
+ if(st<200||st>299)throw Error(res.error||res.title||res.raw||'HTTP '+st);return res}
+/* On-chain side: read the checksum the TAR contract holds for a version (contract address ends the TAR id) */
+const IF=new ethers.Interface(['function checksum(uint256) view returns (string)','function getChecksum(uint256) view returns (string)','function exists(uint256) view returns (bool)']);
+async function rpc(method,params){const r=await fetch(S.rpc,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),j=await r.json();if(j.error)throw Error(j.error.message);return j.result}
+async function call(to,fn,arg){const x=await rpc('eth_call',[{to,data:IF.encodeFunctionData(fn,[arg])},'latest']);if(!x||x==='0x')throw Error('empty');return IF.decodeFunctionResult(fn,x)[0]}
+async function onchain(id,v){const to='0x'+id.split(':').pop();let b=1;try{b=await call(to,'exists',0)?0:1}catch(e){}
+ for(const fn of ['checksum','getChecksum'])try{return await call(to,fn,v-1+b)}catch(e){}
+ return null}
+/* Profiles: root schema, then the DPP profile that every passport points to */
+const D='https://kosovatrace.example/dpp/';
+const ROOT={'@context':{'@version':1.1,schema:'http://schema.org/',qualities:{'@id':'https://gateway.satp.ietf.org/asset_schema_qualities'}},'@id':'https://gateway.satp.ietf.org/asset_schema/'};
+const profile=root=>({'@context':[root,{'@version':1.1,dpp:{'@id':D,'@context':Object.fromEntries(['product','origin','composition','compliance','recycling','lifecycle'].map(k=>[k,{'@id':D+k}]))}}],'@id':D+'profile','schema:title':'Digital Product Passport profile (KosovaTrace demo)','tar:qualities':{transferability:'non transferable',jurisdiction:{territory:'Kosovo'},regulation:'EU 2024/1781 (ESPR)'}});
+async function setup(say){say('Local chain id: '+parseInt(await rpc('eth_chainId',[]),16));const a=await serial(()=>reg('POST','/TAR',ROOT));say('Root profile registered: '+a.id);const b=await serial(()=>reg('POST','/TAR',profile(a.id)));say('DPP profile registered: '+b.id);ls('kt.profile',b.id)}
+const parse=s=>s.split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const[m,p]=x.split(':');return{material:m.trim(),sharePct:+(p||0)}});
+const build=(f,pid)=>({'@context':pid,'@type':['dpp:DigitalProductPassport'],product:{name:f.name,batchId:f.batchId,sector:f.sector},origin:{country:'XK',site:f.origin,manufacturer:'Demo Manufacturer LLC, Kosovo'},composition:parse(f.comp),compliance:{certifications:f.certs.split(';').map(s=>s.trim()).filter(Boolean),carbonKgCO2e:+f.co2,framework:'ESPR-aligned (demo schema)'},recycling:{instructions:f.rec},lifecycle:[{event:'Manufactured',date:f.date,note:'Batch '+f.batchId}]});
+const evil=d=>({...d,compliance:{...d.compliance,carbonKgCO2e:+(d.compliance.carbonKgCO2e*0.4).toFixed(2)}});
+/* Reader side: for every version, SHA-256(JCS(data)) must equal the Registry checksum and the on-chain checksum */
+async function trust(id,tamp){
+ const head=await reg('GET','/TAR/'+id),rows=[];
+ for(let v=1;v<=head.version;v++){const r=v===head.version?head:await reg('GET','/TAR/version/'+id+':'+v),d=tamp&&v===head.version?evil(r.data):r.data,calc=await sha(jcs(d)),oc=await onchain(id,v);
+  rows.push({v,d,ev:(d.lifecycle||[]).slice(-1)[0]||{event:'Registered'},api:norm(r.checksum)===calc,chain:oc===null?null:norm(oc)===calc,sum:r.checksum})}
+ return{head,rows,d:rows[rows.length-1].d,state:rows.some(x=>!x.api||x.chain===false)?'bad':rows.some(x=>x.chain===null)?'warn':'ok'}}
+
+const SAMPLE={name:'Oak Dining Table “Mitrovica”',sector:'Furniture/Wood',batchId:'KT-WOOD-2026-014',origin:'FSC oak from Peja forests, workshop in Mitrovica',comp:'Oak:85; Steel:10; Water-based lacquer:5',certs:'FSC; ISO 14001',co2:48.5,rec:'Unscrew the steel legs. The oak top is repairable; offcuts go to biomass.',date:'2026-10-02'};
+const F=[['name','Product name'],['batchId','Batch ID'],['origin','Origin of raw material'],['date','Production date','date'],['comp','Composition, written Material:percent; Material:percent'],['certs','Certifications, separated by semicolons'],['co2','Carbon footprint (kg CO2e)','number'],['rec','Recycling and disassembly instructions']];
+const VIEW={buyer:['product','origin','compliance'],recycler:['product','composition','recycling','lifecycle'],regulator:['product','origin','composition','compliance','recycling','lifecycle']};
+const LBL={product:'Product',origin:'Origin',composition:'Composition',compliance:'Compliance',recycling:'Recycling',lifecycle:'Lifecycle'};
+const WHO={buyer:'Buyer: where it comes from and what it is certified for',recycler:'Recycler: what it is made of and how to take it apart',regulator:'Regulator: the full record and audit trail'};
+const fmt=v=>Array.isArray(v)?v.map(fmt).join('; '):v&&typeof v==='object'?Object.entries(v).map(([k,x])=>k+': '+fmt(x)).join(', '):String(v);
+const Chk=({ok,children})=>h`<p className=${ok===null?'wn':ok?'ok':'no'}>${ok===null?'?':ok?'✓':'✗'} ${children}</p>`;
+function QR({text}){const r=useRef();useEffect(()=>{r.current.innerHTML='';new QRCode(r.current,{text,width:132,height:132})},[text]);return h`<div ref=${r} className="bg-white p-2 rounded inline-block"/>`}
+
+function Connect(){
+ const [lines,setLines]=useState([]),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const go=async()=>{setBusy(true);setErr('');setLines([]);try{await setup(l=>setLines(x=>[...x,l]))}catch(e){setErr(e.message)}setBusy(false)};
+ return h`<div className="c grid gap-3"><h2 className="text-xl">Connect to your local Registry</h2>
+  <p className="m">Start it with docker compose up -d. Swagger runs at localhost:8080/swagger and the test chain at localhost:8545.</p>
+  <label><span className="m">Registry API base URL</span><input className="f" defaultValue=${S.api} onChange=${e=>{S.api=e.target.value.trim().replace(/\/$/,'')}}/></label>
+  <label><span className="m">Chain JSON-RPC URL</span><input className="f" defaultValue=${S.rpc} onChange=${e=>{S.rpc=e.target.value.trim()}}/></label>
+  <button className="b" onClick=${go} disabled=${busy}>${busy?'Registering profiles…':'Check connection and register profiles'}</button>
+  ${err&&h`<p className="c nob">${err}</p>`}${lines.map(l=>h`<p key=${l} className="ok mono">✓ ${l}</p>`)}
+  <p className="m">${ls('kt.profile')?'DPP profile in use: '+ls('kt.profile'):'No DPP profile registered yet. Run this once per fresh Registry.'}</p></div>`}
+
+function Maker({open}){
+ const blank={name:'',sector:'Furniture/Wood',batchId:'',origin:'',comp:'',certs:'',co2:'',rec:'',date:today()};
+ const [f,setF]=useState(blank),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[done,setDone]=useState(null),[ev,setEv]=useState('Repaired');
+ const set=(k,v)=>setF({...f,[k]:v}),ids=ls('kt.ids')||[];
+ const run=async fn=>{setErr('');try{return await fn()}catch(e){setErr(e.message)}};
+ const create=async e=>{e.preventDefault();setBusy(true);
+  const r=await run(async()=>{const pid=ls('kt.profile');if(!pid)throw Error('Register the profiles first, in the Connect tab.');return serial(()=>reg('POST','/TAR',build(f,pid)))});
+  setBusy(false);if(r){ls('kt.ids',[{id:r.id,name:f.name},...ids]);setDone(r);setF(blank)}};
+ const add=id=>run(async()=>{const cur=await reg('GET','/TAR/'+id),d=cur.data;d.lifecycle=[...d.lifecycle,{event:ev,date:today(),note:'Added in the manufacturer portal'}];await serial(()=>reg('PUT','/TAR/'+id,d));bump()});
+ return h`<div className="grid md:grid-cols-5 gap-4">
+  <form onSubmit=${create} className="c md:col-span-3 grid sm:grid-cols-2 gap-3 content-start">
+   <div className="sm:col-span-2 flex justify-between items-center"><h2 className="text-xl">Create passport</h2><button type="button" className="g" onClick=${()=>setF(SAMPLE)}>Fill sample</button></div>
+   ${F.map(([k,l,t])=>h`<label key=${k} className=${k==='rec'||k==='comp'?'sm:col-span-2':''}><span className="m">${l}</span><input className="f" required type=${t||'text'} step="any" min=${t==='number'?0:undefined} value=${f[k]} onChange=${e=>set(k,e.target.value)}/></label>`)}
+   <label><span className="m">Sector</span><select className="f" value=${f.sector} onChange=${e=>set('sector',e.target.value)}>${SECT.map(s=>h`<option key=${s}>${s}</option>`)}</select></label>
+   <button className="b sm:col-span-2" disabled=${busy}>${busy?'Registering on-chain…':'Register passport (POST /TAR)'}</button>
+   <p className="m sm:col-span-2">The Registry stores the JSON, deploys one TAR contract for it and returns the id, version and checksum.</p>
+  </form>
+  <div className="md:col-span-2 grid gap-4 content-start">
+   ${err&&h`<p className="c nob">${err}</p>`}
+   ${done&&h`<div className="c"><h3 className="text-lg mb-2">Passport registered</h3><${QR} text=${done.id}/><p className="mono mt-2">${done.id}</p><span className="m mt-1">Version ${done.version}, checksum ${String(done.checksum).slice(0,22)}…</span><button className="g mt-2" onClick=${()=>open(done.id)}>Read and verify</button></div>`}
+   <div className="c"><h3 className="text-lg mb-1">Manage passports</h3>${ids.length?ids.map(x=>h`<div key=${x.id} className="row"><div><b>${x.name}</b><span className="m mono">${x.id}</span></div>
+    <div className="flex flex-wrap gap-1"><select className="f" style=${{width:'auto'}} value=${ev} onChange=${e=>setEv(e.target.value)}>${EVS.map(v=>h`<option key=${v}>${v}</option>`)}</select><button className="g" onClick=${()=>add(x.id)}>Add event (PUT)</button><button className="g" onClick=${()=>open(x.id)}>Verify</button></div></div>`):h`<p className="m">No passports yet.</p>`}</div>
+  </div></div>`}
+
+function Reader({sel,setSel}){
+ const [role,setRole]=useState('buyer'),[r,setR]=useState(null),[err,setErr]=useState(''),[tamp,setTamp]=useState(false),[q,setQ]=useState(sel),ids=ls('kt.ids')||[];
+ const run=async()=>{if(!sel)return;setErr('');try{setR(await trust(sel,tamp))}catch(e){setErr(e.message);setR(null)}};
+ useEffect(()=>{setQ(sel)},[sel]);useEffect(()=>{run()},[sel,tamp]);
+ const d=r&&r.d;
+ return h`<div className="grid gap-4">
+  <div className="c grid gap-2"><div className="flex flex-wrap gap-2">${Object.keys(VIEW).map(k=>h`<button key=${k} className=${'g '+(role===k?'on':'')} onClick=${()=>setRole(k)}>${k[0].toUpperCase()+k.slice(1)}</button>`)}</div><span className="m">${WHO[role]}</span>
+   <form className="flex flex-wrap gap-2" onSubmit=${e=>{e.preventDefault();setTamp(false);setSel(q.trim())}}><input className="f" style=${{flex:1,minWidth:220}} list="ids" placeholder="TAR id, e.g. urn:tar:eip155.31337:…" value=${q} onChange=${e=>setQ(e.target.value)}/><datalist id="ids">${ids.map(x=>h`<option key=${x.id} value=${x.id}>${x.name}</option>`)}</datalist><button className="b">Read and verify</button></form></div>
+  ${err&&h`<p className="c nob">${err}</p>`}
+  ${r&&h`<div className="grid md:grid-cols-5 gap-4">
+   <div className="c md:col-span-3"><span className="m">Digital Product Passport, version ${r.head.version}</span><h2 className="text-2xl mb-3">${d.product?d.product.name:'TAR record'}</h2>
+    ${d.product?VIEW[role].map(k=>h`<div key=${k} className="mb-3"><span className="m">${LBL[k]}</span>${Array.isArray(d[k])?d[k].map((x,i)=>h`<p key=${i}>${fmt(x)}</p>`):h`<p>${fmt(d[k])}</p>`}</div>`):h`<p className="mono">${JSON.stringify(d)}</p>`}
+    <p className="m">The view is filtered by role. Verification always covers the full record.</p></div>
+   <div className="md:col-span-2 grid gap-4 content-start">
+    <div className=${'c '+({ok:'okb',warn:'wnb',bad:'nob'}[r.state])}><h3 className="text-xl">${{ok:'Passport verified',warn:'Registry matches, chain not checked',bad:'Do not trust this passport'}[r.state]}</h3><p>${{ok:'Every version matches the Registry checksum and the checksum on the chain.',warn:'The on-chain read failed, so only the Registry checksum was compared. Check the chain URL.',bad:'At least one version does not match its checksum. See the checks below.'}[r.state]}</p></div>
+    <div className="c"><h3 className="text-lg mb-2">Trust checks, SHA-256 of canonical JSON (RFC 8785)</h3>
+     ${r.rows.map(x=>h`<div key=${x.v}><${Chk} ok=${x.api}>v${x.v} (${x.ev.event}): data matches the Registry checksum<//><${Chk} ok=${x.chain}>v${x.v}: data matches the checksum held on-chain<//></div>`)}
+     <p className="mono mt-2">Contract ${'0x'+sel.split(':').pop()}</p></div>
+    <div className="c"><${QR} text=${sel}/><div className="mt-3"><button className="g" onClick=${()=>setTamp(!tamp)}>${tamp?'Restore the real data':'Simulate a tampered copy'}</button></div></div>
+   </div></div>`}</div>`}
+
+function Log(){return h`<div className="grid gap-3">${LOG.length?LOG.map((l,i)=>h`<details key=${i} className="c"><summary className="cursor-pointer"><b>${l.method}</b> <span className="mono">${l.path.length>70?l.path.slice(0,70)+'…':l.path}</span> <span className=${l.st>=200&&l.st<300?'ok':'no'}>${l.st||'no response'}</span> <span className="m" style=${{display:'inline'}}>${l.ms} ms</span></summary>
+ ${l.body&&h`<span className="m mt-2">Request</span><p className="mono">${JSON.stringify(l.body)}</p>`}<span className="m mt-2">Response</span><p className="mono">${JSON.stringify(l.res)}</p></details>`):h`<p className="c m">No calls yet.</p>`}</div>`}
+
+function App(){
+ const [tab,setTab]=useState(ls('kt.profile')?'mf':'cn'),[,setN]=useState(0),[sel,setSel]=useState('');
+ bump=()=>setN(n=>n+1);
+ const open=id=>{setSel(id);setTab('rd')};
+ const T=[['cn','Connect'],['mf','Manufacturer'],['rd','Buyer, regulator, recycler'],['lg','API log ('+LOG.length+')']];
+ return h`<div className="max-w-5xl mx-auto p-4 sm:p-6">
+  <header className="flex flex-wrap items-end justify-between gap-3 mb-4">
+   <div><h1 className="text-3xl" style=${{color:'var(--brand)'}}>KosovaTrace on the Compellio Registry</h1><span className="m">Register a passport as a TAR, add lifecycle versions, and let others verify it against the chain.</span></div>
+   <nav className="flex gap-1 flex-wrap">${T.map(([k,l])=>h`<button key=${k} onClick=${()=>setTab(k)} className=${'g '+(tab===k?'on':'')}>${l}</button>`)}</nav></header>
+  ${tab==='cn'?h`<${Connect}/>`:tab==='mf'?h`<${Maker} open=${open}/>`:tab==='rd'?h`<${Reader} sel=${sel} setSel=${setSel}/>`:h`<${Log}/>`}
+ </div>`}
+ReactDOM.createRoot(document.getElementById('root')).render(h`<${App}/>`);
+</script></body></html>
